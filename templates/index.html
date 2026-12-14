@@ -1,20 +1,23 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="UTF-8">
     <title>RAG Document Q&A</title>
     <style>
-        body { font-family: sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; }
+        body { font-family: sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; }
         .container { border: 1px solid #ddd; padding: 20px; border-radius: 8px; }
-        input, button { padding: 10px; margin: 5px 0; width: 100%; box-sizing: border-box; }
-        button { background: #007bff; color: white; border: none; cursor: pointer; border-radius: 4px;}
+        input, select, button { padding: 10px; margin: 5px 0; width: 100%; box-sizing: border-box; }
+        button { background: #007bff; color: white; border: none; cursor: pointer; border-radius: 4px; }
         button:hover { background: #0056b3; }
-        #response { margin-top: 20px; padding: 10px; background: #f4f4f4; border-radius: 4px; white-space: pre-wrap;}
+        #response { margin-top: 20px; padding: 14px; background: #f4f4f4; border-radius: 4px; white-space: pre-wrap; line-height: 1.5; }
+        .doc-item { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border: 1px solid #e2e2e2; border-radius: 4px; margin: 4px 0; background: #fafafa; }
+        .doc-item button { width: auto; padding: 4px 10px; margin: 0; background: #dc3545; font-size: 0.85rem; }
         .hidden { display: none; }
     </style>
 </head>
 <body>
     <div class="container">
-        <h2>RAG Document QA System (Groq)</h2>
+        <h2>RAG Document Q&A System (Groq)</h2>
 
         <div id="auth-section">
             <h3>Login</h3>
@@ -24,26 +27,117 @@
         </div>
 
         <div id="app-section" class="hidden">
-            <h3>Upload Document</h3>
-            <input type="file" id="fileInput" accept=".pdf">
+            <h3>Upload Document (.pdf, .docx, .txt, .md, .csv — up to 50 MB)</h3>
+            <input type="file" id="fileInput" accept=".pdf,.docx,.txt,.md,.csv">
             <button onclick="uploadFile()">Upload & Process</button>
 
+            <h3>Your Indexed Documents</h3>
+            <div id="docList">Loading documents...</div>
+
             <h3>Ask a Question</h3>
-            <input type="text" id="questionInput" placeholder="Ask about your document...">
+            <select id="docSelect">
+                <option value="all">Search Across All Uploaded Documents</option>
+            </select>
+            <input type="text" id="questionInput" placeholder="Ask about your document(s)...">
             <button onclick="askQuestion()">Ask</button>
 
             <div id="response"></div>
-            <button onclick="logout()" style="background: red; margin-top:20px;">Logout</button>
+            <button onclick="logout()" style="background: #dc3545; margin-top: 20px;">Logout</button>
         </div>
     </div>
 
     <script>
-        let accessToken = localStorage.getItem('accessToken') || null;
-
-        if (accessToken) {
+        if (localStorage.getItem('accessToken')) {
             document.getElementById('auth-section').classList.add('hidden');
             document.getElementById('app-section').classList.remove('hidden');
             document.getElementById('response').innerText = "Session restored. Ready.";
+            loadDocuments();
+        }
+
+        async function refreshAccessToken() {
+            const refreshToken = localStorage.getItem('refreshToken');
+            if (!refreshToken) return null;
+
+            const res = await fetch('/api/auth/refresh/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ refresh: refreshToken })
+            });
+
+            if (!res.ok) {
+                logout();
+                return null;
+            }
+
+            const data = await res.json();
+            if (data.access) {
+                localStorage.setItem('accessToken', data.access);
+                return data.access;
+            }
+            return null;
+        }
+
+        async function authorizedFetch(url, options = {}) {
+            let token = localStorage.getItem('accessToken');
+            options.headers = { ...(options.headers || {}), 'Authorization': `Bearer ${token}` };
+
+            let res = await fetch(url, options);
+            if (res.status === 401) {
+                token = await refreshAccessToken();
+                if (!token) throw new Error("Session expired. Please log in again.");
+                options.headers['Authorization'] = `Bearer ${token}`;
+                res = await fetch(url, options);
+            }
+            return res;
+        }
+
+        async function loadDocuments(selectId = null) {
+            try {
+                const res = await authorizedFetch('/api/documents/');
+                const data = await res.json();
+                const docs = data.documents || [];
+
+                const docList = document.getElementById('docList');
+                const docSelect = document.getElementById('docSelect');
+                const previousChoice = selectId ? String(selectId) : docSelect.value;
+
+                docSelect.innerHTML = '<option value="all">Search Across All Uploaded Documents</option>';
+
+                if (docs.length === 0) {
+                    docList.innerHTML = '<p style="color:#666;">No documents indexed yet.</p>';
+                    return;
+                }
+
+                docList.innerHTML = '';
+                docs.forEach(doc => {
+                    const opt = document.createElement('option');
+                    opt.value = doc.id;
+                    opt.textContent = `${doc.filename} (${doc.chunks} chunks)`;
+                    docSelect.appendChild(opt);
+
+                    const row = document.createElement('div');
+                    row.className = 'doc-item';
+                    row.innerHTML = `<span>${doc.filename} — ${doc.chunks} chunks</span><button onclick="deleteDocument(${doc.id})">Delete</button>`;
+                    docList.appendChild(row);
+                });
+
+                if ([...docSelect.options].some(o => o.value === previousChoice)) {
+                    docSelect.value = previousChoice;
+                }
+            } catch (err) {
+                document.getElementById('docList').innerText = "Could not load documents.";
+            }
+        }
+
+        async function deleteDocument(docId) {
+            try {
+                const res = await authorizedFetch(`/api/documents/${docId}/`, { method: 'DELETE' });
+                const data = await res.json();
+                document.getElementById('response').innerText = data.message || data.error;
+                await loadDocuments();
+            } catch (err) {
+                document.getElementById('response').innerText = "Delete error: " + err.message;
+            }
         }
 
         async function login() {
@@ -55,8 +149,6 @@
                 return;
             }
 
-            console.log('Attempting login for user:', u);
-
             try {
                 const res = await fetch('/api/auth/login/', {
                     method: 'POST',
@@ -64,83 +156,62 @@
                     body: JSON.stringify({ username: u, password: p })
                 });
 
-                console.log('Login HTTP status:', res.status);
-
                 const data = await res.json();
-                console.log('Login response body:', data);
-
-                // Save the token if the response contains one, regardless of res.ok
                 if (data.access) {
-                    accessToken = data.access;
-                    localStorage.setItem('accessToken', accessToken);
-                    console.log('TOKEN SAVED. First 30 chars:', accessToken.substring(0, 30));
+                    localStorage.setItem('accessToken', data.access);
+                    if (data.refresh) localStorage.setItem('refreshToken', data.refresh);
                     document.getElementById('auth-section').classList.add('hidden');
                     document.getElementById('app-section').classList.remove('hidden');
                     document.getElementById('response').innerText = "Logged in successfully!";
+                    await loadDocuments();
                 } else {
-                    document.getElementById('response').innerText = "Login failed. Server said: " + JSON.stringify(data);
+                    document.getElementById('response').innerText = "Login failed: " + (data.detail || JSON.stringify(data));
                 }
             } catch (err) {
-                console.error('Login exception:', err);
-                document.getElementById('response').innerText = "Login exception: " + err.message;
+                document.getElementById('response').innerText = "Login error: " + err.message;
             }
         }
 
         async function uploadFile() {
             const fileInput = document.getElementById('fileInput');
-            if (!fileInput.files[0]) return alert("Select a file");
+            if (!fileInput.files[0]) return alert("Select a document file");
 
-            const currentToken = localStorage.getItem('accessToken');
-            console.log('Upload using token:', currentToken ? currentToken.substring(0, 30) + '...' : 'NULL');
-
-            if (!currentToken) {
-                document.getElementById('response').innerText = "Not logged in. Please log out and log in again.";
-                return;
-            }
-
+            const file = fileInput.files[0];
+            const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
             const formData = new FormData();
-            formData.append('file', fileInput.files[0]);
+            formData.append('file', file);
 
-            document.getElementById('response').innerText = "Processing file...";
+            document.getElementById('response').innerText =
+                `Uploading and processing "${file.name}" (${sizeMB} MB)... Please wait, this may take a moment.`;
 
             try {
-                const res = await fetch('/api/upload/', {
+                const res = await authorizedFetch('/api/upload/', {
                     method: 'POST',
-                    headers: { 'Authorization': `Bearer ${currentToken}` },
                     body: formData
                 });
-
                 const data = await res.json();
                 document.getElementById('response').innerText = data.message || data.error || JSON.stringify(data);
+                if (data.id) {
+                    await loadDocuments(data.id);
+                }
             } catch (err) {
                 document.getElementById('response').innerText = "Upload error: " + err.message;
             }
         }
 
         async function askQuestion() {
-            const question = document.getElementById('questionInput').value;
+            const question = document.getElementById('questionInput').value.trim();
+            const documentId = document.getElementById('docSelect').value;
             if (!question) return;
-
-            const currentToken = localStorage.getItem('accessToken');
-            console.log('Query using token:', currentToken ? currentToken.substring(0, 30) + '...' : 'NULL');
-
-            if (!currentToken) {
-                document.getElementById('response').innerText = "Not logged in. Please log out and log in again.";
-                return;
-            }
 
             document.getElementById('response').innerText = "Thinking...";
 
             try {
-                const res = await fetch('/api/query/', {
+                const res = await authorizedFetch('/api/query/', {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${currentToken}`
-                    },
-                    body: JSON.stringify({ question: question })
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ question, document_id: documentId })
                 });
-
                 const data = await res.json();
                 document.getElementById('response').innerText = data.answer || data.error || data.detail || JSON.stringify(data);
             } catch (err) {
@@ -149,8 +220,8 @@
         }
 
         function logout() {
-            accessToken = null;
             localStorage.removeItem('accessToken');
+            localStorage.removeItem('refreshToken');
             document.getElementById('auth-section').classList.remove('hidden');
             document.getElementById('app-section').classList.add('hidden');
             document.getElementById('response').innerText = "";

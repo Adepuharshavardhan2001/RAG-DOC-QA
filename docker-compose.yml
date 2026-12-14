@@ -1,3 +1,4 @@
+# docker-compose.yml
 services:
   web:
     build: .
@@ -7,3 +8,4 @@ services:
       - .env
     volumes:
       - .:/app
+    restart: unless-stopped
