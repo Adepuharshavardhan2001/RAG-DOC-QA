@@ -2,7 +2,7 @@
 
 An end-to-end Retrieval-Augmented Generation (RAG) web application built with **Django**, **LlamaIndex**, and **Groq LLMs**, deployed on **AWS EC2**. Users can authenticate, upload multi-format documents (`.pdf`, `.docx`, `.txt`, `.md`, `.csv`), index them using a hybrid dense + sparse retrieval pipeline with cross-encoder reranking, and query them with grounded, page-cited answers and prompt-injection guardrails.
 
-**Live Application:** `http://16.176.166.127:8000`  
+**Live Application:** [http://16.176.166.127:8000](http://16.176.166.127:8000) 
 **Repository:** `https://github.com/Adepuharshavardhan2001/RAG-DOC-QA`
 
 ---
