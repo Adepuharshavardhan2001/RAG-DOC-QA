@@ -22,35 +22,8 @@ An end-to-end Retrieval-Augmented Generation (RAG) web application built with **
 
 ## System Architecture & Pipeline
 
+<img width="1536" height="1024" alt="image" src="https://github.com/user-attachments/assets/8d11ae8d-255a-47a6-a3fb-13bed8ce1a83" />
 
-[User Browser]
-      │  (HTTP / Session Auth)
-      ▼
-[Gunicorn WSGI Server :8000] ──► [Django Web App (core / api / templates)]
-                                        │
-        ┌───────────────────────────────┴───────────────────────────────┐
-        ▼ (Document Ingestion)                                          ▼ (Query & Retrieval)
-[Multi-Format Parser]                                           [Prompt-Injection Guardrails]
- (.pdf, .docx, .txt, .md, .csv)                                         │
-        │                                                               ▼
-        ▼                                                       [Hybrid Retriever]
-[Text Chunking + Metadata]                                       ├─ Dense Vector Search (Embeddings)
-        │                                                        └─ Sparse Keyword Search (BM25)
-        ▼                                                               │
-[Vector + BM25 Index Store] ◄───────────────────────────────────────────┘
-                                                                        │
-                                                                        ▼
-                                                        [Reciprocal Rank Fusion (RRF)]
-                                                                        │
-                                                                        ▼
-                                                        [Cross-Encoder Reranker]
-                                                                        │
-                                                                        ▼
-                                                        [Groq LLM Inference API]
-                                                                        │
-                                                                        ▼
-                                                        [Grounded Answer + Page Citations]
-```
 
 ### End-to-End Workflow
 1. **Authentication:** Users sign in via Django's session-based authentication before accessing upload or query endpoints.
